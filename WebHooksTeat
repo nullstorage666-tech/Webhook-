@@ -1,0 +1,356 @@
+local HttpService = game:GetService("HttpService")
+local Workspace = game:GetService("Workspace")
+local Players = game:GetService("Players")
+local CoreGui = game:GetService("CoreGui")
+
+-- Deteksi fungsi HTTP Executor
+local httpRequest = (syn and syn.request)
+	or (http and http.request)
+	or http_request
+	or (fluxus and fluxus.request)
+	or request
+
+-- Variabel Status
+local isTracking = false
+local notifiedInstances = {}
+local descendantConnection = nil
+
+-- Hapus UI lama jika script dijalankan ulang
+local parentGui = (gethui and gethui()) or CoreGui
+if parentGui:FindFirstChild("BossTrackerUI") then
+	parentGui.BossTrackerUI:Destroy()
+end
+
+-- === PEMBUATAN UI ===
+local ScreenGui = Instance.new("ScreenGui")
+ScreenGui.Name = "BossTrackerUI"
+ScreenGui.ResetOnSpawn = false
+ScreenGui.Parent = parentGui
+
+local MainFrame = Instance.new("Frame")
+MainFrame.Name = "MainFrame"
+MainFrame.Size = UDim2.new(0, 320, 0, 275)
+MainFrame.Position = UDim2.new(0.5, -160, 0.5, -137)
+MainFrame.BackgroundColor3 = Color3.fromRGB(25, 25, 30)
+MainFrame.BorderSizePixel = 0
+MainFrame.Active = true
+MainFrame.Draggable = true -- Bisa digeser di PC maupun Android
+MainFrame.Parent = ScreenGui
+
+local UICorner = Instance.new("UICorner")
+UICorner.CornerRadius = UDim.new(0, 8)
+UICorner.Parent = MainFrame
+
+-- Header / TopBar
+local TopBar = Instance.new("Frame")
+TopBar.Size = UDim2.new(1, 0, 0, 35)
+TopBar.BackgroundColor3 = Color3.fromRGB(35, 35, 42)
+TopBar.BorderSizePixel = 0
+TopBar.Parent = MainFrame
+
+local TopCorner = Instance.new("UICorner")
+TopCorner.CornerRadius = UDim.new(0, 8)
+TopCorner.Parent = TopBar
+
+local Title = Instance.new("TextLabel")
+Title.Size = UDim2.new(1, -70, 1, 0)
+Title.Position = UDim2.new(0, 12, 0, 0)
+Title.BackgroundTransparency = 1
+Title.Text = "⚔️ Boss Webhook Tracker"
+Title.TextColor3 = Color3.fromRGB(255, 255, 255)
+Title.Font = Enum.Font.GothamBold
+Title.TextSize = 14
+Title.TextXAlignment = Enum.TextXAlignment.Left
+Title.Parent = TopBar
+
+-- Tombol Minimize (-)
+local MinBtn = Instance.new("TextButton")
+MinBtn.Size = UDim2.new(0, 25, 0, 25)
+MinBtn.Position = UDim2.new(1, -60, 0, 5)
+MinBtn.BackgroundColor3 = Color3.fromRGB(55, 55, 65)
+MinBtn.Text = "-"
+MinBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+MinBtn.Font = Enum.Font.GothamBold
+MinBtn.TextSize = 16
+MinBtn.Parent = TopBar
+Instance.new("UICorner", MinBtn).CornerRadius = UDim.new(0, 5)
+
+-- Tombol Close (X)
+local CloseBtn = Instance.new("TextButton")
+CloseBtn.Size = UDim2.new(0, 25, 0, 25)
+CloseBtn.Position = UDim2.new(1, -30, 0, 5)
+CloseBtn.BackgroundColor3 = Color3.fromRGB(200, 60, 60)
+CloseBtn.Text = "X"
+CloseBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+CloseBtn.Font = Enum.Font.GothamBold
+CloseBtn.TextSize = 13
+CloseBtn.Parent = TopBar
+Instance.new("UICorner", CloseBtn).CornerRadius = UDim.new(0, 5)
+
+-- Container Isi
+local Content = Instance.new("Frame")
+Content.Size = UDim2.new(1, -24, 1, -45)
+Content.Position = UDim2.new(0, 12, 0, 40)
+Content.BackgroundTransparency = 1
+Content.Parent = MainFrame
+
+-- Input Webhook URL
+local WebhookLabel = Instance.new("TextLabel")
+WebhookLabel.Size = UDim2.new(1, 0, 0, 20)
+WebhookLabel.BackgroundTransparency = 1
+WebhookLabel.Text = "Discord Webhook URL:"
+WebhookLabel.TextColor3 = Color3.fromRGB(200, 200, 210)
+WebhookLabel.Font = Enum.Font.GothamSemibold
+WebhookLabel.TextSize = 12
+WebhookLabel.TextXAlignment = Enum.TextXAlignment.Left
+WebhookLabel.Parent = Content
+
+local WebhookBox = Instance.new("TextBox")
+WebhookBox.Size = UDim2.new(1, 0, 0, 32)
+WebhookBox.Position = UDim2.new(0, 0, 0, 22)
+WebhookBox.BackgroundColor3 = Color3.fromRGB(35, 35, 42)
+WebhookBox.TextColor3 = Color3.fromRGB(255, 255, 255)
+WebhookBox.PlaceholderText = "Paste link webhook di sini..."
+WebhookBox.PlaceholderColor3 = Color3.fromRGB(120, 120, 130)
+WebhookBox.Text = ""
+WebhookBox.Font = Enum.Font.Gotham
+WebhookBox.TextSize = 12
+WebhookBox.ClearTextOnFocus = false
+WebhookBox.Parent = Content
+Instance.new("UICorner", WebhookBox).CornerRadius = UDim.new(0, 6)
+
+-- Input Nama Boss
+local BossLabel = Instance.new("TextLabel")
+BossLabel.Size = UDim2.new(1, 0, 0, 20)
+BossLabel.Position = UDim2.new(0, 0, 0, 62)
+BossLabel.BackgroundTransparency = 1
+BossLabel.Text = "Nama Boss (pisahkan dengan koma):"
+BossLabel.TextColor3 = Color3.fromRGB(200, 200, 210)
+BossLabel.Font = Enum.Font.GothamSemibold
+BossLabel.TextSize = 12
+BossLabel.TextXAlignment = Enum.TextXAlignment.Left
+BossLabel.Parent = Content
+
+local BossBox = Instance.new("TextBox")
+BossBox.Size = UDim2.new(1, 0, 0, 32)
+BossBox.Position = UDim2.new(0, 0, 0, 84)
+BossBox.BackgroundColor3 = Color3.fromRGB(35, 35, 42)
+BossBox.TextColor3 = Color3.fromRGB(255, 255, 255)
+BossBox.PlaceholderText = "Contoh: Goblin King, Shadow Dragon"
+BossBox.PlaceholderColor3 = Color3.fromRGB(120, 120, 130)
+BossBox.Text = ""
+BossBox.Font = Enum.Font.Gotham
+BossBox.TextSize = 12
+BossBox.ClearTextOnFocus = false
+BossBox.Parent = Content
+Instance.new("UICorner", BossBox).CornerRadius = UDim.new(0, 6)
+
+-- Tombol Test Webhook
+local TestBtn = Instance.new("TextButton")
+TestBtn.Size = UDim2.new(0.48, 0, 0, 34)
+TestBtn.Position = UDim2.new(0, 0, 0, 128)
+TestBtn.BackgroundColor3 = Color3.fromRGB(60, 110, 200)
+TestBtn.Text = "Test Webhook"
+TestBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+TestBtn.Font = Enum.Font.GothamBold
+TestBtn.TextSize = 12
+TestBtn.Parent = Content
+Instance.new("UICorner", TestBtn).CornerRadius = UDim.new(0, 6)
+
+-- Tombol Start / Stop
+local ToggleBtn = Instance.new("TextButton")
+ToggleBtn.Size = UDim2.new(0.48, 0, 0, 34)
+ToggleBtn.Position = UDim2.new(0.52, 0, 0, 128)
+ToggleBtn.BackgroundColor3 = Color3.fromRGB(45, 170, 90)
+ToggleBtn.Text = "Mulai Pantau"
+ToggleBtn.TextColor3 = Color3.fromRGB(255, 255, 255)
+ToggleBtn.Font = Enum.Font.GothamBold
+ToggleBtn.TextSize = 12
+ToggleBtn.Parent = Content
+Instance.new("UICorner", ToggleBtn).CornerRadius = UDim.new(0, 6)
+
+-- Status Box
+local StatusLabel = Instance.new("TextLabel")
+StatusLabel.Size = UDim2.new(1, 0, 0, 45)
+StatusLabel.Position = UDim2.new(0, 0, 0, 172)
+StatusLabel.BackgroundColor3 = Color3.fromRGB(30, 30, 36)
+StatusLabel.Text = "Status: Menunggu konfigurasi..."
+StatusLabel.TextColor3 = Color3.fromRGB(180, 180, 190)
+StatusLabel.Font = Enum.Font.Gotham
+StatusLabel.TextSize = 11
+StatusLabel.TextWrapped = true
+StatusLabel.Parent = Content
+Instance.new("UICorner", StatusLabel).CornerRadius = UDim.new(0, 6)
+
+-- === LOGIKA WEBHOOK & TRACKER ===
+
+local function updateStatus(msg, color)
+	StatusLabel.Text = "Status: " .. msg
+	StatusLabel.TextColor3 = color or Color3.fromRGB(180, 180, 190)
+end
+
+local function trim(str)
+	return tostring(str):match("^%s*(.-)%s*$")
+end
+
+local function getTargetBosses()
+	local list = {}
+	for boss in string.gmatch(BossBox.Text, "([^,]+)") do
+		local cleanName = trim(boss)
+		if cleanName ~= "" then
+			list[cleanName] = true
+		end
+	end
+	return list
+end
+
+local function sendWebhook(title, desc, color, isTest)
+	local url = trim(WebhookBox.Text)
+	if url == "" or not string.match(url, "^https://") or not string.find(url, "discord") then
+		updateStatus("URL Webhook tidak valid!", Color3.fromRGB(255, 90, 90))
+		return
+	end
+
+	if not httpRequest then
+		updateStatus("Executor tidak mendukung HTTP Request!", Color3.fromRGB(255, 90, 90))
+		return
+	end
+
+	task.spawn(function()
+		local jobId = game.JobId
+		local placeId = game.PlaceId
+		local playerCount = #Players:GetPlayers() .. "/" .. Players.MaxPlayers
+		local joinScript = string.format('game:GetService("TeleportService"):TeleportToPlaceInstance(%d, "%s")', placeId, jobId)
+
+		local fields = {
+			{ ["name"] = "Pemain Server", ["value"] = playerCount, ["inline"] = true },
+			{ ["name"] = "Job ID", ["value"] = "`" .. jobId .. "`", ["inline"] = false }
+		}
+
+		if not isTest then
+			table.insert(fields, {
+				["name"] = "Script Join Server",
+				["value"] = "```lua\n" .. joinScript .. "\n```",
+				["inline"] = false
+			})
+		end
+
+		local payload = {
+			["username"] = "Boss Notifier",
+			["embeds"] = {{
+				["title"] = title,
+				["description"] = desc,
+				["color"] = color,
+				["fields"] = fields,
+				["footer"] = { ["text"] = "Client Tracker • " .. os.date("%H:%M:%S") }
+			}}
+		}
+
+		local success, response = pcall(function()
+			return httpRequest({
+				Url = url,
+				Method = "POST",
+				Headers = { ["Content-Type"] = "application/json" },
+				Body = HttpService:JSONEncode(payload)
+			})
+		end)
+
+		if success then
+			if type(response) == "table" and response.StatusCode and (response.StatusCode < 200 or response.StatusCode >= 300) then
+				updateStatus("HTTP Error: " .. tostring(response.StatusCode), Color3.fromRGB(255, 90, 90))
+			else
+				updateStatus("Terkirim: " .. title, Color3.fromRGB(100, 255, 130))
+			end
+		else
+			updateStatus("Gagal mengirim webhook: " .. tostring(response), Color3.fromRGB(255, 90, 90))
+		end
+	end)
+end
+
+local function checkInstance(obj)
+	if not isTracking or not obj or not obj.Parent then
+		return
+	end
+
+	local targets = getTargetBosses()
+	if targets[obj.Name] and not notifiedInstances[obj] then
+		notifiedInstances[obj] = true
+
+		obj.AncestryChanged:Connect(function(_, parent)
+			if not parent then
+				notifiedInstances[obj] = nil
+			end
+		end)
+
+		updateStatus("Boss ditemukan: " .. obj.Name .. "!", Color3.fromRGB(255, 215, 0))
+		sendWebhook("🚨 Boss Terdeteksi!", "**" .. obj.Name .. "** baru saja spawn di server!", 16753920, false)
+	end
+end
+
+-- === KONEKSI TOMBOL UI ===
+
+TestBtn.MouseButton1Click:Connect(function()
+	updateStatus("Mengirim pesan tes...", Color3.fromRGB(100, 180, 255))
+	sendWebhook("✅ Tes Webhook Berhasil", "Koneksi antara script Roblox dan Discord berjalan normal.", 5763719, true)
+end)
+
+ToggleBtn.MouseButton1Click:Connect(function()
+	if not isTracking then
+		if trim(WebhookBox.Text) == "" or trim(BossBox.Text) == "" then
+			updateStatus("Isi URL Webhook & Nama Boss dulu!", Color3.fromRGB(255, 90, 90))
+			return
+		end
+
+		isTracking = true
+		ToggleBtn.Text = "Hentikan"
+		ToggleBtn.BackgroundColor3 = Color3.fromRGB(210, 70, 70)
+		updateStatus("Memantau boss di server...", Color3.fromRGB(100, 255, 130))
+
+		for _, obj in ipairs(Workspace:GetDescendants()) do
+			checkInstance(obj)
+		end
+
+		if descendantConnection then
+			descendantConnection:Disconnect()
+			descendantConnection = nil
+		end
+
+		descendantConnection = Workspace.DescendantAdded:Connect(function(obj)
+			task.wait(0.2)
+			checkInstance(obj)
+		end)
+	else
+		isTracking = false
+		ToggleBtn.Text = "Mulai Pantau"
+		ToggleBtn.BackgroundColor3 = Color3.fromRGB(45, 170, 90)
+		updateStatus("Pemantauan dihentikan.", Color3.fromRGB(180, 180, 190))
+
+		if descendantConnection then
+			descendantConnection:Disconnect()
+			descendantConnection = nil
+		end
+	end
+end)
+
+-- Minimize & Close Logic
+local isMinimized = false
+MinBtn.MouseButton1Click:Connect(function()
+	isMinimized = not isMinimized
+	Content.Visible = not isMinimized
+	if isMinimized then
+		MainFrame.Size = UDim2.new(0, 320, 0, 35)
+		MinBtn.Text = "+"
+	else
+		MainFrame.Size = UDim2.new(0, 320, 0, 275)
+		MinBtn.Text = "-"
+	end
+end)
+
+CloseBtn.MouseButton1Click:Connect(function()
+	isTracking = false
+	if descendantConnection then
+		descendantConnection:Disconnect()
+		descendantConnection = nil
+	end
+	ScreenGui:Destroy()
+end)
