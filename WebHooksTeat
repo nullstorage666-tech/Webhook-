@@ -236,7 +236,7 @@ local function sendWebhook(title, desc, color, isTest)
 		end
 
 		local payload = {
-			["username"] = "Boss Notifier",
+			["username"] = "The Primordial Creature",
 			["embeds"] = {{
 				["title"] = title,
 				["description"] = desc,
